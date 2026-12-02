@@ -4,6 +4,13 @@
 
 {% block head %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}">
+    <style>
+        .lp-bar-transport     { background: #4a90d9; }
+        .lp-bar-health        { background: #7c6bbf; }
+        .lp-bar-entertainment { background: #c4a020; }
+        .lp-bar-shopping      { background: #a07840; }
+        .lp-bar-other         { background: #888888; }
+    </style>
 {% endblock %}
 
 {% block content %}
@@ -58,39 +65,37 @@
             <div class="lp-mock-stats">
                 <div class="lp-stat-card">
                     <span class="lp-stat-label">This month</span>
-                    <span class="lp-stat-value">₹18,240</span>
-                    <span class="lp-stat-sub lp-stat-danger">+12% vs last</span>
+                    <span class="lp-stat-value">₹{{ "%.0f"|format(overview.total) }}</span>
+                    {% if overview.pct_change is not none %}
+                        {% if overview.pct_change >= 0 %}
+                            <span class="lp-stat-sub lp-stat-danger">+{{ overview.pct_change }}% vs last</span>
+                        {% else %}
+                            <span class="lp-stat-sub lp-stat-success">{{ overview.pct_change }}% vs last</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="lp-stat-sub lp-stat-muted">no prior month</span>
+                    {% endif %}
                 </div>
                 <div class="lp-stat-card">
-                    <span class="lp-stat-label">Budget left</span>
-                    <span class="lp-stat-value">₹6,760</span>
-                    <span class="lp-stat-sub lp-stat-success">43% remaining</span>
+                    <span class="lp-stat-label">Top category</span>
+                    <span class="lp-stat-value lp-stat-plain">{{ overview.top_category }}</span>
+                    <span class="lp-stat-sub lp-stat-muted">this month</span>
                 </div>
                 <div class="lp-stat-card">
                     <span class="lp-stat-label">Transactions</span>
-                    <span class="lp-stat-value lp-stat-plain">34</span>
+                    <span class="lp-stat-value lp-stat-plain">{{ overview.count }}</span>
                     <span class="lp-stat-sub lp-stat-muted">this month</span>
                 </div>
             </div>
             <div class="lp-mock-cats">
+                {% for c in overview_cats %}
                 <div class="lp-cat-row">
-                    <span class="lp-cat-label">Food</span>
+                    <span class="lp-cat-label">{{ c.name }}</span>
                     <div class="lp-cat-track">
-                        <div class="lp-cat-bar lp-bar-food" style="width: 75%"></div>
+                        <div class="lp-cat-bar lp-bar-{{ c.name|lower }}" style="width: {{ c.pct }}%"></div>
                     </div>
                 </div>
-                <div class="lp-cat-row">
-                    <span class="lp-cat-label">Travel</span>
-                    <div class="lp-cat-track">
-                        <div class="lp-cat-bar lp-bar-travel" style="width: 55%"></div>
-                    </div>
-                </div>
-                <div class="lp-cat-row">
-                    <span class="lp-cat-label">Bills</span>
-                    <div class="lp-cat-track">
-                        <div class="lp-cat-bar lp-bar-bills" style="width: 40%"></div>
-                    </div>
-                </div>
+                {% endfor %}
             </div>
         </div>
 

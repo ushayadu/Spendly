@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime
 from flask import Flask, render_template, request, session, redirect, url_for, make_response
 from werkzeug.security import generate_password_hash, check_password_hash
 from database.db import get_db, init_db, seed_db
@@ -15,7 +16,67 @@ app.secret_key = "dev-secret-key"  # TODO: replace with env var in production
 def landing():
     if not session.get("user_id"):
         return redirect(url_for("login"))
-    response = make_response(render_template("landing.html"))
+
+    user_id = session["user_id"]
+    db = get_db()
+
+    # Use the most recent month the user has expenses (avoids empty "this month" for demo data)
+    recent_row = db.execute(
+        "SELECT strftime('%Y-%m', date) AS month FROM expenses"
+        " WHERE user_id = ? ORDER BY date DESC LIMIT 1",
+        (user_id,)
+    ).fetchone()
+
+    if recent_row:
+        month = recent_row["month"]
+
+        stats_row = db.execute(
+            "SELECT SUM(amount) AS total, COUNT(*) AS count FROM expenses"
+            " WHERE user_id = ? AND strftime('%Y-%m', date) = ?",
+            (user_id, month)
+        ).fetchone()
+
+        prev_row = db.execute(
+            "SELECT SUM(amount) AS total FROM expenses"
+            " WHERE user_id = ? AND strftime('%Y-%m', date) = strftime('%Y-%m', date(? || '-01', '-1 month'))",
+            (user_id, month)
+        ).fetchone()
+
+        this_total = stats_row["total"] or 0.0
+        last_total = prev_row["total"] or 0.0
+        pct_change = round((this_total - last_total) / last_total * 100) if last_total > 0 else None
+
+        top_cat = db.execute(
+            "SELECT category FROM expenses WHERE user_id = ? AND strftime('%Y-%m', date) = ?"
+            " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
+            (user_id, month)
+        ).fetchone()
+
+        cat_rows = db.execute(
+            "SELECT category, SUM(amount) AS amount FROM expenses"
+            " WHERE user_id = ? AND strftime('%Y-%m', date) = ?"
+            " GROUP BY category ORDER BY amount DESC LIMIT 3",
+            (user_id, month)
+        ).fetchall()
+        max_amount = cat_rows[0]["amount"] if cat_rows else 1
+        overview_cats = [
+            {"name": r["category"], "pct": round(r["amount"] / max_amount * 100)}
+            for r in cat_rows
+        ]
+
+        overview = {
+            "total": this_total,
+            "count": stats_row["count"],
+            "top_category": top_cat["category"] if top_cat else "—",
+            "pct_change": pct_change,
+        }
+    else:
+        overview = {"total": 0.0, "count": 0, "top_category": "—", "pct_change": None}
+        overview_cats = []
+
+    db.close()
+
+    response = make_response(render_template("landing.html", overview=overview, overview_cats=overview_cats))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -107,7 +168,68 @@ def logout():
 
 @app.route("/profile")
 def profile():
-    return "Profile page — coming in Step 4"
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+
+    user_id = session["user_id"]
+    db = get_db()
+
+    # User info
+    row = db.execute(
+        "SELECT name, email, created_at FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    member_since = datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S").strftime("%B %Y")
+    user = {
+        "name": row["name"],
+        "email": row["email"],
+        "member_since": member_since,
+    }
+
+    # Stats
+    stats_row = db.execute(
+        "SELECT SUM(amount) AS total, COUNT(*) AS count FROM expenses WHERE user_id = ?",
+        (user_id,)
+    ).fetchone()
+    top_cat_row = db.execute(
+        "SELECT category FROM expenses WHERE user_id = ?"
+        " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
+        (user_id,)
+    ).fetchone()
+    total_spent = stats_row["total"] or 0.0
+    stats = {
+        "total_spent": total_spent,
+        "transaction_count": stats_row["count"],
+        "top_category": top_cat_row["category"] if top_cat_row else "—",
+    }
+
+    # Transactions
+    txn_rows = db.execute(
+        "SELECT date, description, category, amount FROM expenses"
+        " WHERE user_id = ? ORDER BY date DESC",
+        (user_id,)
+    ).fetchall()
+    transactions = [dict(r) for r in txn_rows]
+
+    # Category breakdown
+    cat_rows = db.execute(
+        "SELECT category AS name, SUM(amount) AS amount FROM expenses"
+        " WHERE user_id = ? GROUP BY category ORDER BY amount DESC",
+        (user_id,)
+    ).fetchall()
+    divisor = total_spent or 1
+    categories = [
+        {"name": r["name"], "amount": r["amount"], "pct": round(r["amount"] / divisor * 100)}
+        for r in cat_rows
+    ]
+
+    db.close()
+
+    return render_template("profile.html",
+        user=user,
+        stats=stats,
+        transactions=transactions,
+        categories=categories,
+    )
 
 
 @app.route("/expenses/add")
