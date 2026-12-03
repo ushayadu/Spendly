@@ -6,11 +6,15 @@
   .profile-wrap { max-width: var(--max-width); margin: 2.5rem auto; padding: 0 1.5rem; display: flex; flex-direction: column; gap: 2rem; }
 
   /* User info card */
-  .profile-header { background: var(--paper-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 2rem; display: flex; align-items: center; gap: 1.5rem; }
-  .avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--accent-light); color: var(--accent); font-family: var(--font-display); font-size: 1.75rem; display: flex; align-items: center; justify-content: center; }
+  .profile-header { background: var(--paper-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 2rem; display: flex; flex-direction: column; gap: 1.25rem; }
+  .profile-header-top { display: flex; align-items: center; gap: 1.5rem; }
+  .profile-header-info { flex: 1; }
+  .avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--accent-light); color: var(--accent); font-family: var(--font-display); font-size: 1.75rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .profile-name { font-family: var(--font-display); font-size: 1.5rem; color: var(--ink); margin: 0 0 0.25rem; }
   .profile-email { color: var(--ink-muted); font-size: 0.9rem; margin: 0 0 0.5rem; }
   .profile-since { font-size: 0.75rem; background: var(--accent-light); color: var(--accent); padding: 0.2rem 0.6rem; border-radius: 999px; }
+  .btn-edit { align-self: flex-start; padding: 0.4rem 1rem; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: 0.85rem; cursor: pointer; }
+  .btn-edit:hover { border-color: var(--accent); color: var(--accent); }
 
   /* Stats */
   .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
@@ -45,10 +49,27 @@
   .bar-fill { height: 100%; border-radius: 999px; background: var(--accent); width: var(--pct); }
   .cat-row-amount { width: 60px; text-align: right; font-size: 0.875rem; color: var(--ink-muted); flex-shrink: 0; }
 
+  /* Inline edit form (inside profile-header card) */
+  .profile-edit-form { border-top: 1px solid var(--border); padding-top: 1.25rem; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .form-group { display: flex; flex-direction: column; gap: 0.4rem; }
+  .form-group--full { grid-column: 1 / -1; }
+  .form-label { font-size: 0.8rem; color: var(--ink-muted); font-weight: 500; }
+  .form-input { padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-size: 0.95rem; }
+  .form-input:focus { outline: none; border-color: var(--accent); }
+  .edit-actions { display: flex; gap: 0.75rem; margin-top: 0.75rem; }
+  .btn-save { padding: 0.6rem 1.5rem; background: var(--accent); color: var(--paper); border: none; border-radius: var(--radius-sm); font-size: 0.95rem; cursor: pointer; }
+  .btn-save:hover { opacity: 0.9; }
+  .btn-cancel { padding: 0.6rem 1rem; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: 0.95rem; cursor: pointer; }
+  .alert { padding: 0.75rem 1rem; border-radius: var(--radius-sm); font-size: 0.9rem; margin-bottom: 0.75rem; }
+  .alert-error { background: var(--accent-2-light); color: var(--accent-2); border: 1px solid var(--accent-2); }
+  .alert-success { background: var(--accent-light); color: var(--accent); border: 1px solid var(--accent); }
+
   /* Responsive */
   @media (max-width: 600px) {
     .stats-row { grid-template-columns: 1fr; }
     .profile-header { flex-direction: column; text-align: center; }
+    .form-grid { grid-template-columns: 1fr; }
   }
 </style>
 {% endblock %}
@@ -58,13 +79,70 @@
 
   <!-- User info card -->
   <div class="profile-header">
-    <div class="avatar">{{ user.name[0] }}</div>
-    <div>
-      <h1 class="profile-name">{{ user.name }}</h1>
-      <p class="profile-email">{{ user.email }}</p>
-      <span class="profile-since">Member since {{ user.member_since }}</span>
+    <div class="profile-header-top">
+      <div class="avatar">{{ user.name[0] }}</div>
+      <div class="profile-header-info">
+        <h1 class="profile-name">{{ user.name }}</h1>
+        <p class="profile-email">{{ user.email }}</p>
+        <span class="profile-since">Member since {{ user.member_since }}</span>
+      </div>
+      <button class="btn-edit" id="editBtn" onclick="toggleEdit()">Edit</button>
+    </div>
+
+    <!-- Inline edit form -->
+    <div class="profile-edit-form" id="editForm" style="display:none">
+      {% if error %}
+      <div class="alert alert-error">{{ error }}</div>
+      {% endif %}
+      {% if request.args.get('updated') %}
+      <div class="alert alert-success">Profile updated successfully.</div>
+      {% endif %}
+
+      <form action="/profile" method="POST">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="name">Name</label>
+            <input class="form-input" type="text" id="name" name="name" value="{{ user.name }}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="email">Email</label>
+            <input class="form-input" type="email" id="email" name="email" value="{{ user.email }}" required>
+          </div>
+          <div class="form-group form-group--full">
+            <label class="form-label" for="current_password">Current Password <span style="color:var(--accent-2)">*</span></label>
+            <input class="form-input" type="password" id="current_password" name="current_password" placeholder="Required to save changes">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new_password">New Password</label>
+            <input class="form-input" type="password" id="new_password" name="new_password" placeholder="Leave blank to keep current">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="confirm_password">Confirm New Password</label>
+            <input class="form-input" type="password" id="confirm_password" name="confirm_password" placeholder="Confirm new password">
+          </div>
+        </div>
+        <div class="edit-actions">
+          <button class="btn-save" type="submit">Save Changes</button>
+          <button class="btn-cancel" type="button" onclick="toggleEdit()">Cancel</button>
+        </div>
+      </form>
     </div>
   </div>
+
+  <script>
+    function toggleEdit() {
+      var form = document.getElementById('editForm');
+      var btn = document.getElementById('editBtn');
+      var open = form.style.display !== 'none';
+      form.style.display = open ? 'none' : 'block';
+      btn.textContent = open ? 'Edit' : 'Cancel';
+    }
+    // Auto-open if there's a validation error or success message
+    {% if error or request.args.get('updated') %}
+    document.getElementById('editForm').style.display = 'block';
+    document.getElementById('editBtn').textContent = 'Cancel';
+    {% endif %}
+  </script>
 
   <!-- Stats row -->
   <div class="stats-row">

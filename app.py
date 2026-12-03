@@ -232,6 +232,99 @@ def profile():
     )
 
 
+@app.route("/profile", methods=["POST"])
+def profile_post():
+    if not session.get("user_id"):
+        return redirect(url_for("login"))
+
+    user_id = session["user_id"]
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
+    current_password = request.form.get("current_password", "")
+    new_password = request.form.get("new_password", "")
+    confirm_password = request.form.get("confirm_password", "")
+
+    def rerender(error):
+        db = get_db()
+        row = db.execute(
+            "SELECT name, email, created_at FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        member_since = datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S").strftime("%B %Y")
+        user = {"name": row["name"], "email": row["email"], "member_since": member_since}
+
+        stats_row = db.execute(
+            "SELECT SUM(amount) AS total, COUNT(*) AS count FROM expenses WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+        top_cat_row = db.execute(
+            "SELECT category FROM expenses WHERE user_id = ?"
+            " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
+            (user_id,)
+        ).fetchone()
+        total_spent = stats_row["total"] or 0.0
+        stats = {
+            "total_spent": total_spent,
+            "transaction_count": stats_row["count"],
+            "top_category": top_cat_row["category"] if top_cat_row else "—",
+        }
+        txn_rows = db.execute(
+            "SELECT date, description, category, amount FROM expenses"
+            " WHERE user_id = ? ORDER BY date DESC",
+            (user_id,)
+        ).fetchall()
+        transactions = [dict(r) for r in txn_rows]
+        cat_rows = db.execute(
+            "SELECT category AS name, SUM(amount) AS amount FROM expenses"
+            " WHERE user_id = ? GROUP BY category ORDER BY amount DESC",
+            (user_id,)
+        ).fetchall()
+        divisor = total_spent or 1
+        categories = [
+            {"name": r["name"], "amount": r["amount"], "pct": round(r["amount"] / divisor * 100)}
+            for r in cat_rows
+        ]
+        db.close()
+        return render_template("profile.html",
+            user=user, stats=stats, transactions=transactions,
+            categories=categories, error=error,
+        )
+
+    if not name or not email:
+        return rerender("Name and email are required.")
+
+    db = get_db()
+    user_row = db.execute(
+        "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+
+    if not check_password_hash(user_row["password_hash"], current_password):
+        db.close()
+        return rerender("Current password is incorrect.")
+
+    if new_password and new_password != confirm_password:
+        db.close()
+        return rerender("New passwords do not match.")
+
+    try:
+        db.execute(
+            "UPDATE users SET name = ?, email = ? WHERE id = ?",
+            (name, email, user_id)
+        )
+        if new_password:
+            db.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(new_password), user_id)
+            )
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.close()
+        return rerender("That email is already in use.")
+
+    db.close()
+    session["user_name"] = name
+    return redirect(url_for("profile") + "?updated=1")
+
+
 @app.route("/expenses/add")
 def add_expense():
     return "Add expense — coming in Step 7"
