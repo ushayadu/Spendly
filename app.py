@@ -9,6 +9,50 @@ app.secret_key = "dev-secret-key"  # TODO: replace with env var in production
 
 
 # ------------------------------------------------------------------ #
+# Helpers                                                             #
+# ------------------------------------------------------------------ #
+
+def _parse_date_filter(args):
+    """Parse and validate from_date/to_date query params.
+
+    Returns (from_date, to_date, date_clause, date_params) where
+    date_clause is a SQL fragment safe to append after 'WHERE user_id = ?'
+    and date_params is the matching bound-parameter tuple.
+    All are empty/None when params are absent or invalid.
+    """
+    from_date = None
+    to_date = None
+    try:
+        raw_from = args.get("from_date", "").strip()
+        raw_to   = args.get("to_date", "").strip()
+        if raw_from:
+            from_date = datetime.strptime(raw_from, "%Y-%m-%d").strftime("%Y-%m-%d")
+        if raw_to:
+            to_date = datetime.strptime(raw_to, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        from_date = None
+        to_date = None
+
+    if from_date and to_date and from_date > to_date:
+        from_date = None
+        to_date = None
+
+    date_clause = ""
+    date_params: tuple = ()
+    if from_date and to_date:
+        date_clause = " AND date >= ? AND date <= ?"
+        date_params = (from_date, to_date)
+    elif from_date:
+        date_clause = " AND date >= ?"
+        date_params = (from_date,)
+    elif to_date:
+        date_clause = " AND date <= ?"
+        date_params = (to_date,)
+
+    return from_date, to_date, date_clause, date_params
+
+
+# ------------------------------------------------------------------ #
 # Routes                                                              #
 # ------------------------------------------------------------------ #
 
@@ -172,6 +216,13 @@ def profile():
         return redirect(url_for("login"))
 
     user_id = session["user_id"]
+
+    from_date, to_date, date_clause, date_params = _parse_date_filter(request.args)
+
+    # Human-readable versions for the filter notice
+    from_date_display = datetime.strptime(from_date, "%Y-%m-%d").strftime("%d %b %Y") if from_date else None
+    to_date_display   = datetime.strptime(to_date,   "%Y-%m-%d").strftime("%d %b %Y") if to_date   else None
+
     db = get_db()
 
     # User info
@@ -187,13 +238,14 @@ def profile():
 
     # Stats
     stats_row = db.execute(
-        "SELECT SUM(amount) AS total, COUNT(*) AS count FROM expenses WHERE user_id = ?",
-        (user_id,)
+        "SELECT SUM(amount) AS total, COUNT(*) AS count FROM expenses"
+        " WHERE user_id = ?" + date_clause,
+        (user_id,) + date_params,
     ).fetchone()
     top_cat_row = db.execute(
-        "SELECT category FROM expenses WHERE user_id = ?"
+        "SELECT category FROM expenses WHERE user_id = ?" + date_clause +
         " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
-        (user_id,)
+        (user_id,) + date_params,
     ).fetchone()
     total_spent = stats_row["total"] or 0.0
     stats = {
@@ -205,16 +257,17 @@ def profile():
     # Transactions
     txn_rows = db.execute(
         "SELECT date, description, category, amount FROM expenses"
-        " WHERE user_id = ? ORDER BY date DESC",
-        (user_id,)
+        " WHERE user_id = ?" + date_clause + " ORDER BY date DESC",
+        (user_id,) + date_params,
     ).fetchall()
     transactions = [dict(r) for r in txn_rows]
 
     # Category breakdown
     cat_rows = db.execute(
         "SELECT category AS name, SUM(amount) AS amount FROM expenses"
-        " WHERE user_id = ? GROUP BY category ORDER BY amount DESC",
-        (user_id,)
+        " WHERE user_id = ?" + date_clause +
+        " GROUP BY category ORDER BY amount DESC",
+        (user_id,) + date_params,
     ).fetchall()
     divisor = total_spent or 1
     categories = [
@@ -229,6 +282,11 @@ def profile():
         stats=stats,
         transactions=transactions,
         categories=categories,
+        from_date=from_date,
+        to_date=to_date,
+        from_date_display=from_date_display,
+        to_date_display=to_date_display,
+        filter_active=bool(from_date or to_date),
     )
 
 
@@ -284,9 +342,14 @@ def profile_post():
             for r in cat_rows
         ]
         db.close()
+        fd, td, _, _ = _parse_date_filter(request.args)
         return render_template("profile.html",
             user=user, stats=stats, transactions=transactions,
             categories=categories, error=error,
+            from_date=fd, to_date=td,
+            from_date_display=datetime.strptime(fd, "%Y-%m-%d").strftime("%d %b %Y") if fd else None,
+            to_date_display=datetime.strptime(td, "%Y-%m-%d").strftime("%d %b %Y") if td else None,
+            filter_active=bool(fd or td),
         )
 
     if not name or not email:

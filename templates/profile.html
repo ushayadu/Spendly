@@ -65,11 +65,23 @@
   .alert-error { background: var(--accent-2-light); color: var(--accent-2); border: 1px solid var(--accent-2); }
   .alert-success { background: var(--accent-light); color: var(--accent); border: 1px solid var(--accent); }
 
+  /* Date filter bar */
+  .filter-bar { background: var(--paper-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1rem 1.5rem; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+  .filter-bar label { font-size: 0.8rem; color: var(--ink-muted); font-weight: 500; }
+  .filter-input { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); font-size: 0.9rem; }
+  .filter-input:focus { outline: none; border-color: var(--accent); }
+  .btn-filter { padding: 0.45rem 1.1rem; background: var(--accent); color: var(--paper); border: none; border-radius: var(--radius-sm); font-size: 0.9rem; cursor: pointer; }
+  .btn-filter:hover { opacity: 0.9; }
+  .btn-clear { padding: 0.45rem 0.9rem; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: 0.9rem; text-decoration: none; }
+  .btn-clear:hover { border-color: var(--accent); color: var(--accent); }
+  .filter-notice { font-size: 0.85rem; color: var(--accent); background: var(--accent-light); border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 0.5rem 1rem; }
+
   /* Responsive */
   @media (max-width: 600px) {
     .stats-row { grid-template-columns: 1fr; }
     .profile-header { flex-direction: column; text-align: center; }
     .form-grid { grid-template-columns: 1fr; }
+    .filter-bar { flex-direction: column; align-items: flex-start; }
   }
 </style>
 {% endblock %}
@@ -159,6 +171,20 @@
       <p class="stat-value">{{ stats.top_category }}</p>
     </div>
   </div>
+
+  <!-- Date filter -->
+  <form class="filter-bar" method="GET" action="{{ url_for('profile') }}">
+    <label for="from_date">From</label>
+    <input class="filter-input" type="date" id="from_date" name="from_date" value="{{ from_date or '' }}">
+    <label for="to_date">To</label>
+    <input class="filter-input" type="date" id="to_date" name="to_date" value="{{ to_date or '' }}">
+    <button class="btn-filter" type="submit">Filter</button>
+    <a class="btn-clear" href="{{ url_for('profile') }}">Clear</a>
+  </form>
+
+  {% if filter_active %}
+  <p class="filter-notice">Showing results from {{ from_date_display }}{% if to_date_display %} to {{ to_date_display }}{% endif %}</p>
+  {% endif %}
 
   <!-- Transaction history -->
   <div class="txn-card">
